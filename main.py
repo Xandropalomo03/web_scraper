@@ -4,6 +4,7 @@ import re
 from bs4 import BeautifulSoup
 from collections import Counter
 from spellchecker import SpellChecker
+from urllib.parse import urljoin, urlparse
 
 @click.command()
 @click.argument('url')
@@ -28,14 +29,16 @@ def fetch(url):
             click.echo(f"{word}: {count}")
 
         # --- LINKS ---
-        click.echo("\nLinks op de pagina:\n")
+        click.echo("\nAbsolute links op de pagina:\n")
 
         links = soup.find_all("a")
-
         for link in links:
             href = link.get("href")
-            if href:  # alleen als er effectief een link is
-                click.echo(href)
+            if href:
+                absolute_url = urljoin(url, href)  # maak absoluut
+                # filter op HTTP/HTTPS
+                if urlparse(absolute_url).scheme in ("http", "https"):
+                    click.echo(absolute_url)
 
     except requests.RequestException as e:
         click.echo(f"Error fetching URL: {e}")
