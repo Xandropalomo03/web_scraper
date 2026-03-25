@@ -5,10 +5,7 @@ from bs4 import BeautifulSoup
 from spellchecker import SpellChecker
 from urllib.parse import urljoin, urlparse
 
-# makkelijk later te vervangen door CLI argument
-MAX_DEPTH = 1
-
-def crawl(url, visited, depth, max_depth):
+def sync_crawl(url, visited, max_depth, depth=0):
     if depth > max_depth:
         return 0
 
@@ -37,22 +34,31 @@ def crawl(url, visited, depth, max_depth):
             href = link.get("href")
             if href:
                 absolute_url = urljoin(url, href)
-
                 if urlparse(absolute_url).scheme in ("http", "https"):
-                    total += crawl(absolute_url, visited, depth + 1, max_depth)
+                    total += sync_crawl(absolute_url, visited, max_depth, depth=depth + 1)
 
         return total
 
     except requests.RequestException:
         return 0
 
+# --- Placeholder voor asynchrone crawl ---
+def async_crawl(url, visited, max_depth, depth=0):
+    raise NotImplementedError("code moet nog geschreven worden")
+
 
 @click.command()
 @click.argument('url')
-def fetch(url):
+@click.option('--depth', default=1, help="Maximale zoekdiepte")
+@click.option('--mode', type=click.Choice(['sync', 'async']), default='sync',
+              help="Kies 'sync' voor synchrone of 'async' voor asynchrone uitvoering")
+def fetch(url, depth, mode):
     visited = set()
 
-    total_words = crawl(url, visited, 0, MAX_DEPTH)
+    if mode == 'sync':
+        total_words = sync_crawl(url, visited, max_depth=depth)
+    elif mode == 'async':
+        total_words = async_crawl(url, visited, max_depth=depth)
 
     click.echo(f"Totaal aantal woorden over alle pagina's: {total_words}")
 
