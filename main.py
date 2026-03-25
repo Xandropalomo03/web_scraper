@@ -4,33 +4,29 @@ import re
 from bs4 import BeautifulSoup
 from spellchecker import SpellChecker
 from urllib.parse import urljoin, urlparse
+import asyncio
+import aiohttp
 
+def count_words_from_html(html: str) -> int:
+    soup = BeautifulSoup(html, "html.parser")
+    text = soup.get_text()
+    words = re.findall(r"\b\w+\b", text.lower())
+    spell = SpellChecker()
+    valid_words = [word for word in words if word in spell]
+    return len(valid_words)
+
+# --- Synchrone crawl ---
 def sync_crawl(url, visited, max_depth, depth=0):
-    if depth > max_depth:
+    if depth > max_depth or url in visited:
         return 0
-
-    if url in visited:
-        return 0
-
     visited.add(url)
 
     try:
         response = requests.get(url)
         response.raise_for_status()
+        total = count_words_from_html(response.text)
 
-        soup = BeautifulSoup(response.text, "html.parser")
-
-        # --- WOORDEN ---
-        text = soup.get_text()
-        words = re.findall(r"\b\w+\b", text.lower())
-
-        spell = SpellChecker()
-        valid_words = [word for word in words if word in spell]
-
-        total = len(valid_words)
-
-        # --- LINKS RECURSIEF ---
-        for link in soup.find_all("a"):
+        for link in BeautifulSoup(response.text, "html.parser").find_all("a"):
             href = link.get("href")
             if href:
                 absolute_url = urljoin(url, href)
@@ -42,11 +38,24 @@ def sync_crawl(url, visited, max_depth, depth=0):
     except requests.RequestException:
         return 0
 
-# --- Placeholder voor asynchrone crawl ---
-def async_crawl(url, visited, max_depth, depth=0):
-    raise NotImplementedError("code moet nog geschreven worden")
+# --- Asynchrone crawl (startpagina) ---
+async def async_crawl(url, visited, max_depth, depth=0):
+    if url in visited:
+        return 0
+    visited.add(url)
 
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url) as response:
+                html = await response.text()
 
+        total = count_words_from_html(html)
+        return total
+
+    except Exception:
+        return 0
+
+# --- CLI ---
 @click.command()
 @click.argument('url')
 @click.option('--depth', default=1, help="Maximale zoekdiepte")
@@ -58,7 +67,7 @@ def fetch(url, depth, mode):
     if mode == 'sync':
         total_words = sync_crawl(url, visited, max_depth=depth)
     elif mode == 'async':
-        total_words = async_crawl(url, visited, max_depth=depth)
+        total_words = asyncio.run(async_crawl(url, visited, max_depth=depth))
 
     click.echo(f"Totaal aantal woorden over alle pagina's: {total_words}")
 
