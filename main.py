@@ -1,5 +1,4 @@
 import click
-import requests
 import re
 from bs4 import BeautifulSoup
 from spellchecker import SpellChecker
@@ -22,6 +21,7 @@ def sync_crawl(url, visited, max_depth, depth=0):
     visited.add(url)
 
     try:
+        import requests
         response = requests.get(url)
         response.raise_for_status()
         total = count_words_from_html(response.text)
@@ -38,9 +38,9 @@ def sync_crawl(url, visited, max_depth, depth=0):
     except requests.RequestException:
         return 0
 
-# --- Asynchrone crawl (startpagina) ---
+# --- Asynchrone crawl (reproduceert sync gedrag) ---
 async def async_crawl(url, visited, max_depth, depth=0):
-    if url in visited:
+    if depth > max_depth or url in visited:
         return 0
     visited.add(url)
 
@@ -50,6 +50,16 @@ async def async_crawl(url, visited, max_depth, depth=0):
                 html = await response.text()
 
         total = count_words_from_html(html)
+
+        # Recursief alle links bezoeken
+        soup = BeautifulSoup(html, "html.parser")
+        for link in soup.find_all("a"):
+            href = link.get("href")
+            if href:
+                absolute_url = urljoin(url, href)
+                if urlparse(absolute_url).scheme in ("http", "https"):
+                    total += await async_crawl(absolute_url, visited, max_depth, depth=depth + 1)
+
         return total
 
     except Exception:
