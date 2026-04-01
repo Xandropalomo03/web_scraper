@@ -6,7 +6,7 @@ from urllib.parse import urljoin, urlparse
 import asyncio
 import aiohttp
 
-# HTML WORD COUNT
+# WORD COUNT
 def count_words_from_html(html: str) -> int:
     soup = BeautifulSoup(html, "html.parser")
     text = soup.get_text()
@@ -14,6 +14,21 @@ def count_words_from_html(html: str) -> int:
     spell = SpellChecker()
     valid_words = [word for word in words if word in spell]
     return len(valid_words)
+
+# LINK EXTRACTION
+def extract_links(html: str, base_url: str):
+    soup = BeautifulSoup(html, "html.parser")
+    links = []
+
+    for link in soup.find_all("a"):
+        href = link.get("href")
+        if href:
+            absolute_url = urljoin(base_url, href)
+
+            if urlparse(absolute_url).scheme in ("http", "https"):
+                links.append(absolute_url)
+
+    return links
 
 # SYNC CRAWLER
 def sync_crawl(url, visited, max_depth, depth=0):
@@ -27,28 +42,19 @@ def sync_crawl(url, visited, max_depth, depth=0):
 
         response = requests.get(url, timeout=5)
 
-        # status code handling
         if response.status_code >= 400:
             return 0
 
         response.raise_for_status()
 
-        total = count_words_from_html(response.text)
+        html = response.text
 
-        soup = BeautifulSoup(response.text, "html.parser")
+        total = count_words_from_html(html)
 
-        for link in soup.find_all("a"):
-            href = link.get("href")
-            if href:
-                absolute_url = urljoin(url, href)
+        links = extract_links(html, url)
 
-                if urlparse(absolute_url).scheme in ("http", "https"):
-                    total += sync_crawl(
-                        absolute_url,
-                        visited,
-                        max_depth,
-                        depth=depth + 1
-                    )
+        for link in links:
+            total += sync_crawl(link, visited, max_depth, depth=depth + 1)
 
         return total
 
@@ -68,7 +74,6 @@ async def async_crawl(url, visited, max_depth, depth=0):
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.get(url) as response:
 
-                # status code handling
                 if response.status >= 400:
                     return 0
 
@@ -76,24 +81,12 @@ async def async_crawl(url, visited, max_depth, depth=0):
 
         total = count_words_from_html(html)
 
-        soup = BeautifulSoup(html, "html.parser")
+        links = extract_links(html, url)
 
-        tasks = []
-
-        for link in soup.find_all("a"):
-            href = link.get("href")
-            if href:
-                absolute_url = urljoin(url, href)
-
-                if urlparse(absolute_url).scheme in ("http", "https"):
-                    tasks.append(
-                        async_crawl(
-                            absolute_url,
-                            visited,
-                            max_depth,
-                            depth=depth + 1
-                        )
-                    )
+        tasks = [
+            async_crawl(link, visited, max_depth, depth=depth + 1)
+            for link in links
+        ]
 
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -106,10 +99,11 @@ async def async_crawl(url, visited, max_depth, depth=0):
     except (aiohttp.ClientError, asyncio.TimeoutError):
         return 0
 
+
 # CLI
 @click.command()
 @click.argument('url')
-@click.option('--depth', default=1, help="Maximale zoekdiepte")
+@click.option('--depth', default=1)
 @click.option('--mode', type=click.Choice(['sync', 'async']), default='sync')
 def fetch(url, depth, mode):
     visited = set()
