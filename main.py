@@ -38,10 +38,11 @@ def sync_crawl(url, visited, max_depth, depth=0):
     except requests.RequestException:
         return 0
 
-# --- Asynchrone crawl (reproduceert sync gedrag) ---
+# --- Asynchrone crawl ---
 async def async_crawl(url, visited, max_depth, depth=0):
     if depth > max_depth or url in visited:
         return 0
+
     visited.add(url)
 
     try:
@@ -51,20 +52,38 @@ async def async_crawl(url, visited, max_depth, depth=0):
 
         total = count_words_from_html(html)
 
-        # Recursief alle links bezoeken
         soup = BeautifulSoup(html, "html.parser")
+
+        tasks = []
+
         for link in soup.find_all("a"):
             href = link.get("href")
             if href:
                 absolute_url = urljoin(url, href)
+
                 if urlparse(absolute_url).scheme in ("http", "https"):
-                    total += await async_crawl(absolute_url, visited, max_depth, depth=depth + 1)
+                    # maak coroutine maar start nog niet
+                    tasks.append(
+                        async_crawl(
+                            absolute_url,
+                            visited,
+                            max_depth,
+                            depth=depth + 1
+                        )
+                    )
+
+        # --- alles tegelijk uitvoeren ---
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        # optellen van alle resultaten
+        for r in results:
+            if isinstance(r, int):
+                total += r
 
         return total
 
     except Exception:
         return 0
-
 # --- CLI ---
 @click.command()
 @click.argument('url')
