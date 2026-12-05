@@ -44,6 +44,10 @@ def extract_links(html: str, base_url: str):
 
     return links
 
+# FUNCTIE: MELD EEN OVERGESLAGEN PAGINA OP STDERR (zodat de telling op stdout zuiver blijft)
+def report_failure(url, reason):
+    click.echo(f"Overgeslagen: {url} ({reason})", err=True)
+
 # SYNCHRONE CRAWLER
 def sync_crawl(url, visited, max_depth, depth=0):
     # Stop als we te diep gaan of URL al bezocht is
@@ -61,6 +65,7 @@ def sync_crawl(url, visited, max_depth, depth=0):
 
         # Stop bij HTTP fouten (bv. 404, 500)
         if response.status_code >= 400:
+            report_failure(url, f"HTTP {response.status_code}")
             return 0
 
         # Gooi exception bij HTTP errors
@@ -81,7 +86,8 @@ def sync_crawl(url, visited, max_depth, depth=0):
         return total
 
     # Vang alle netwerkfouten op (timeout, DNS, etc.)
-    except requests.RequestException:
+    except requests.RequestException as e:
+        report_failure(url, type(e).__name__)
         return 0
 
 # ASYNCHRONE CRAWLER
@@ -103,6 +109,7 @@ async def async_crawl(url, visited, max_depth, depth=0):
 
                 # Stop bij HTTP fouten
                 if response.status >= 400:
+                    report_failure(url, f"HTTP {response.status}")
                     return 0
 
                 # Lees HTML van de pagina
@@ -123,15 +130,18 @@ async def async_crawl(url, visited, max_depth, depth=0):
         # Voer alle taken tegelijk uit (parallel)
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
-        # Tel resultaten op (negeer fouten)
-        for r in results:
+        # Tel resultaten op; onverwachte fouten melden in plaats van stil negeren
+        for link, r in zip(links, results):
             if isinstance(r, int):
                 total += r
+            else:
+                report_failure(link, type(r).__name__)
 
         return total
 
     # Vang async netwerkfouten op
-    except (aiohttp.ClientError, asyncio.TimeoutError):
+    except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+        report_failure(url, type(e).__name__)
         return 0
 
 # CLI
